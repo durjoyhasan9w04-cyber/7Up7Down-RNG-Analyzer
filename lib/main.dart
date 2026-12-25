@@ -1,3 +1,5 @@
+// Keep the stable Flutter Material API available across current SDK channels.
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'analysis/outcome_analyzer.dart';
 import 'data/outcome_store.dart';
@@ -61,6 +63,7 @@ class _AnalyzerHomeState extends State<AnalyzerHome> {
 
   Future<void> _export() async {
     final csv = await _store.exportCsv();
+    if (!mounted) return;
     await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('CSV export'),
       content: SizedBox(width: 500, child: SingleChildScrollView(child: SelectableText(csv))),

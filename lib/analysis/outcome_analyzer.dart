@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 enum Outcome { down, lucky7, up }
 
 Outcome? parseOutcome(String value) {
@@ -21,7 +23,7 @@ class OutcomeStats {
     var h = 0.0;
     for (final o in Outcome.values) {
       final p = frequency(o);
-      if (p > 0) h -= p * (p.log() / 0.6931471805599453);
+      if (p > 0) h -= p * (math.log(p) / 0.6931471805599453);
     }
     return h;
   }
@@ -62,8 +64,3 @@ class OutcomeStats {
     ..sort((a, b) => counts[b]!.compareTo(counts[a]!));
 }
 
-extension on double { double log() => _ln(this); }
-double _ln(double x) {
-  // Natural logarithm using dart:math.
-  return _mathLog(x);
-}

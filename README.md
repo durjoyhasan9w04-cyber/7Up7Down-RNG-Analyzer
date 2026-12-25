@@ -1,20 +1,28 @@
 # 7 Up 7 Down RNG Analyzer
 
-An Android-first, offline-friendly Flutter research app for analyzing recorded outcomes from a two-dice 7 Up 7 Down game.
+An Android-first, offline-first Flutter research app for recording and analyzing categorical outcomes from an online two-dice 7 Up 7 Down game.
 
-## Outcome definitions
-- DOWN: totals 2–6 (15/36 = 41.67%)
-- Lucky 7: total 7 (6/36 = 16.67%)
-- UP: totals 8–12 (15/36 = 41.67%)
-
-## Planned analysis
-Frequency summaries, streaks, transition counts, entropy, runs, chi-square goodness-of-fit, CSV import/export, and synthetic RNG demonstrations.
-
-## Scientific limitations
-Historical patterns do not predict the next fair independent dice roll. UP/DOWN/7 labels are a lossy summary, not raw PRNG output; they cannot by themselves reveal a casino's algorithm, seed, or internal state. No casino cracking or guaranteed predictions are claimed. Synthetic RNG experiments are for controlled learning only.
-
-## Stack
-Flutter/Dart, local SQLite storage, offline-first operation, and automated tests.
+## Current features
+- Local SQLite history; no account, cloud, or paid API required.
+- Manual UP / DOWN / Lucky 7 entry.
+- Bulk paste import and CSV text export.
+- Fair-dice baseline: DOWN 15/36, Lucky 7 6/36, UP 15/36.
+- Frequencies, entropy, streaks, runs, transition counts and chi-square goodness-of-fit statistic.
+- Bayesian-smoothed category estimates and first-order transition candidate.
+- Chronological walk-forward scoring with top-pick accuracy and log loss.
 
 ## Run
-Install Flutter, then run `flutter pub get`, `flutter analyze`, `flutter test`, and `flutter run`.
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```
+
+## Important scientific limits
+The three labels are a lossy aggregation of two dice. They do not reveal individual dice, exact sums within a category, timestamps, the casino's algorithm, its seed, or its internal state. A statistical deviation is not proof of exploitable bias. A transition pattern found in a finite history may be random noise.
+
+The displayed Bayesian and transition estimates are research candidates, not guaranteed next-round probabilities. Walk-forward results are retrospective and can be overfit; use a pre-registered untouched holdout and independent replication before claiming predictive value. No statistical test can certify or crack a secure casino RNG.
+
+## Data
+History is stored locally in SQLite on the device. CSV export is shown as selectable text so it can be copied into a file. Keep a separate backup before clearing app data or uninstalling.

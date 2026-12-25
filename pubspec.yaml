@@ -1,12 +1,14 @@
 name: seven_up_down_rng_analyzer
-description: Offline-first statistical analyzer for recorded two-dice 7 Up 7 Down outcomes.
+description: Offline-first statistical research tool for recorded 7 Up 7 Down outcomes.
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 environment:
   sdk: '>=3.3.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
+  sqflite: ^2.4.1
+  path: ^1.9.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -2,8 +2,20 @@ import 'dart:math' as math;
 
 enum Outcome { down, lucky7, up }
 
+extension OutcomeLabel on Outcome {
+  String get label => switch (this) {
+    Outcome.down => 'DOWN',
+    Outcome.lucky7 => 'LUCKY 7',
+    Outcome.up => 'UP',
+  };
+  double get baseline => switch (this) {
+    Outcome.down || Outcome.up => 15 / 36,
+    Outcome.lucky7 => 6 / 36,
+  };
+}
+
 Outcome? parseOutcome(String value) {
-  switch (value.trim().toLowerCase()) {
+  switch (value.trim().toLowerCase().replaceAll(RegExp(r'[_-]'), ' ')) {
     case 'd': case 'down': return Outcome.down;
     case '7': case 'lucky7': case 'lucky 7': case 'seven': return Outcome.lucky7;
     case 'u': case 'up': return Outcome.up;
@@ -11,56 +23,122 @@ Outcome? parseOutcome(String value) {
   }
 }
 
+class Prediction {
+  const Prediction(this.probabilities, this.method, this.hasValidatedEdge);
+  final List<double> probabilities;
+  final String method;
+  final bool hasValidatedEdge;
+  List<Outcome> get ranked => Outcome.values.toList()
+    ..sort((a, b) => probabilities[b.index].compareTo(probabilities[a.index]));
+}
+
 class OutcomeStats {
-  OutcomeStats(this.outcomes)
-      : counts = {for (final o in Outcome.values) o: outcomes.where((x) => x == o).length};
+  OutcomeStats(List<Outcome> values) : outcomes = List.unmodifiable(values) {
+    _counts = List<int>.filled(3, 0);
+    for (final o in outcomes) { _counts[o.index]++; }
+    _transitions = List.generate(3, (_) => List<int>.filled(3, 0));
+    for (var i = 1; i < outcomes.length; i++) {
+      _transitions[outcomes[i - 1].index][outcomes[i].index]++;
+    }
+  }
+
   final List<Outcome> outcomes;
-  final Map<Outcome, int> counts;
+  late final List<int> _counts;
+  late final List<List<int>> _transitions;
   int get total => outcomes.length;
-  double frequency(Outcome o) => total == 0 ? 0 : counts[o]! / total;
+  int count(Outcome o) => _counts[o.index];
+  double frequency(Outcome o) => total == 0 ? 0 : count(o) / total;
+  List<List<int>> get transitions => _transitions.map((r) => List<int>.unmodifiable(r)).toList();
+
   double get entropyBits {
     if (total == 0) return 0;
     var h = 0.0;
     for (final o in Outcome.values) {
       final p = frequency(o);
-      if (p > 0) h -= p * (math.log(p) / 0.6931471805599453);
+      if (p > 0) h -= p * (math.log(p) / math.ln2);
     }
     return h;
   }
+
   int get longestStreak {
     if (outcomes.isEmpty) return 0;
     var best = 1, run = 1;
-    for (var i = 1; i < outcomes.length; i++) {
-      if (outcomes[i] == outcomes[i - 1]) { run++; } else { run = 1; }
+    for (var i = 1; i < total; i++) {
+      run = outcomes[i] == outcomes[i - 1] ? run + 1 : 1;
       if (run > best) best = run;
     }
     return best;
   }
+
   int get runs {
     if (outcomes.isEmpty) return 0;
     var n = 1;
-    for (var i = 1; i < outcomes.length; i++) { if (outcomes[i] != outcomes[i - 1]) n++; }
+    for (var i = 1; i < total; i++) { if (outcomes[i] != outcomes[i - 1]) n++; }
     return n;
   }
-  List<List<int>> get transitions {
-    final matrix = List.generate(3, (_) => List.filled(3, 0));
-    for (var i = 1; i < outcomes.length; i++) {
-      matrix[outcomes[i - 1].index][outcomes[i].index]++;
-    }
-    return matrix;
-  }
+
   double get chiSquare {
     if (total == 0) return 0;
-    const expected = [15 / 36, 6 / 36, 15 / 36];
     var sum = 0.0;
     for (final o in Outcome.values) {
-      final e = total * expected[o.index];
-      final d = counts[o]! - e;
-      sum += d * d / e;
+      final expected = total * o.baseline;
+      sum += math.pow(count(o) - expected, 2) / expected;
     }
     return sum;
   }
-  List<Outcome> get historicalRanking => Outcome.values.toList()
-    ..sort((a, b) => counts[b]!.compareTo(counts[a]!));
-}
 
+  // Approximate p-value for chi-square with 2 degrees of freedom.
+  double get chiSquarePValue => math.exp(-chiSquare / 2);
+
+  // Dirichlet posterior mean using the fair-dice probabilities as a prior
+  // with 36 prior observations. This is shrinkage, not a next-roll guarantee.
+  List<double> get bayesianProbabilities => Outcome.values.map((o) =>
+    (count(o) + 36 * o.baseline) / (total + 36)).toList();
+
+  List<double> transitionProbabilities(Outcome previous) {
+    final row = _transitions[previous.index];
+    final rowTotal = row.reduce((a, b) => a + b);
+    return Outcome.values.map((o) =>
+      (row[o.index] + 12 * o.baseline) / (rowTotal + 12)).toList();
+  }
+
+  Prediction get candidatePrediction {
+    if (total < 30) {
+      return Prediction(Outcome.values.map((o) => o.baseline).toList(), 'Fair-dice baseline (insufficient history)', false);
+    }
+    final bayes = bayesianProbabilities;
+    final markov = total < 2 ? bayes : transitionProbabilities(outcomes.last);
+    // Conservative blend; it is a research candidate, not a validated edge.
+    final mixed = List<double>.generate(3, (i) => 0.75 * bayes[i] + 0.25 * markov[i]);
+    final sum = mixed.reduce((a, b) => a + b);
+    return Prediction(mixed.map((p) => p / sum).toList(), 'Bayesian + smoothed first-order transition', false);
+  }
+
+  // Chronological one-step-ahead validation. Each forecast uses only prior data.
+  Map<String, double> walkForward({int minimumTraining = 30}) {
+    if (total <= minimumTraining) return {'tested': 0, 'accuracy': 0, 'baselineAccuracy': 0, 'logLoss': 0};
+    var correct = 0, baselineCorrect = 0;
+    var loss = 0.0;
+    var tested = 0;
+    for (var i = minimumTraining; i < total; i++) {
+      final history = OutcomeStats(outcomes.sublist(0, i));
+      final prediction = history.candidatePrediction.probabilities;
+      final actual = outcomes[i];
+      if (history.candidatePrediction.ranked.first == actual) correct++;
+      if (Outcome.values.toList()..sort((a,b) => a.baseline == b.baseline ? a.index.compareTo(b.index) : b.baseline.compareTo(a.baseline)) case final ranked) {
+        if (ranked.first == actual) baselineCorrect++;
+      }
+      loss -= math.log(prediction[actual.index].clamp(1e-12, 1.0));
+      tested++;
+    }
+    return {
+      'tested': tested.toDouble(),
+      'accuracy': correct / tested,
+      'baselineAccuracy': baselineCorrect / tested,
+      'logLoss': loss / tested,
+    };
+  }
+
+  List<Outcome> get historicalRanking => Outcome.values.toList()
+    ..sort((a, b) => count(b).compareTo(count(a)));
+}

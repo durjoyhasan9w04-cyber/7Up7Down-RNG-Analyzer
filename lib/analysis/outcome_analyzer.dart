@@ -125,9 +125,8 @@ class OutcomeStats {
       final prediction = history.candidatePrediction.probabilities;
       final actual = outcomes[i];
       if (history.candidatePrediction.ranked.first == actual) correct++;
-      if (Outcome.values.toList()..sort((a,b) => a.baseline == b.baseline ? a.index.compareTo(b.index) : b.baseline.compareTo(a.baseline)) case final ranked) {
-        if (ranked.first == actual) baselineCorrect++;
-      }
+      // UP and DOWN tie for the largest fair-dice category probability.
+      if (actual == Outcome.up) baselineCorrect++;
       loss -= math.log(prediction[actual.index].clamp(1e-12, 1.0));
       tested++;
     }

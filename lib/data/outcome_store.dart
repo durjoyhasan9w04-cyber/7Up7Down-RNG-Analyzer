@@ -44,7 +44,6 @@ class OutcomeStore {
 
   Future<String> exportCsv() async {
     final values = await load();
-    return 'index,outcome\n' + values.asMap().entries
-      .map((e) => '${e.key + 1},${e.value.label}').join('\n');
+    return 'index,outcome\n${values.asMap().entries.map((e) => '${e.key + 1},${e.value.label}').join('\n')}';
   }
 }

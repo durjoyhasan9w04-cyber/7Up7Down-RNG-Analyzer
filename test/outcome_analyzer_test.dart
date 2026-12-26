@@ -44,7 +44,7 @@ void main() {
     expect(prediction.probabilities.length, 3);
     expect(prediction.probabilities.reduce((a, b) => a + b), closeTo(1, 1e-12));
     expect(prediction.probabilities.every((p) => p > 0 && p < 1), isTrue);
-    expect(prediction.method, contains('Adaptive ensemble'));
+    expect(prediction.method, contains('Online-calibrated ensemble'));
   });
 
   test('short history uses fair baseline without overclaiming', () {

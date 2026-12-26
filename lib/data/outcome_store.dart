@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import '../analysis/outcome_analyzer.dart';
@@ -9,11 +10,26 @@ class OutcomeStore {
     if (_db != null) return _db!;
     final root = await getDatabasesPath();
     _db = await openDatabase(p.join(root, 'seven_up_down.db'),
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('CREATE TABLE outcomes (id INTEGER PRIMARY KEY AUTOINCREMENT, value INTEGER NOT NULL CHECK(value BETWEEN 0 AND 2), created_at TEXT NOT NULL)');
+        await _createForecasts(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) await _createForecasts(db);
       });
     return _db!;
+  }
+
+  Future<void> _createForecasts(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS forecasts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      probabilities TEXT NOT NULL,
+      method TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      actual_value INTEGER,
+      resolved_at TEXT
+    )''');
   }
 
   Future<List<Outcome>> load() async {
@@ -22,9 +38,39 @@ class OutcomeStore {
   }
 
   Future<void> add(Outcome outcome) async {
-    await (await database).insert('outcomes', {
-      'value': outcome.index, 'created_at': DateTime.now().toUtc().toIso8601String(),
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.insert('outcomes', {
+        'value': outcome.index, 'created_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      final pending = await txn.query('forecasts', where: 'actual_value IS NULL',
+        orderBy: 'id DESC', limit: 1);
+      if (pending.isNotEmpty) {
+        await txn.update('forecasts', {
+          'actual_value': outcome.index,
+          'resolved_at': DateTime.now().toUtc().toIso8601String(),
+        }, where: 'id = ?', whereArgs: [pending.first['id']]);
+      }
     });
+  }
+
+  Future<int> saveForecast(Prediction prediction) async {
+    final db = await database;
+    return db.insert('forecasts', {
+      'probabilities': jsonEncode(prediction.probabilities),
+      'method': prediction.method,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
+  Future<List<Map<String, Object?>>> recentForecasts({int limit = 10}) async {
+    return (await database).query('forecasts', orderBy: 'id DESC', limit: limit);
+  }
+
+  Future<int> resolvedForecastCount() async {
+    final rows = await (await database).rawQuery(
+      'SELECT COUNT(*) AS n FROM forecasts WHERE actual_value IS NOT NULL');
+    return Sqflite.firstIntValue(rows) ?? 0;
   }
 
   Future<int> importOutcomes(List<Outcome> values) async {
@@ -40,10 +86,16 @@ class OutcomeStore {
     });
   }
 
-  Future<void> clear() async => (await database).delete('outcomes');
+  Future<void> clear() async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('outcomes');
+      await txn.delete('forecasts');
+    });
+  }
 
   Future<String> exportCsv() async {
     final values = await load();
-    return 'index,outcome\n${values.asMap().entries.map((e) => '${e.key + 1},${e.value.label}').join('\n')}';
+    return 'index,outcome\\n${values.asMap().entries.map((e) => '${e.key + 1},${e.value.label}').join('\\n')}';
   }
 }

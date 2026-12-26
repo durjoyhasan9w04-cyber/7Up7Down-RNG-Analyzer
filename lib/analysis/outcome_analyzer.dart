@@ -102,16 +102,49 @@ class OutcomeStats {
       (row[o.index] + 12 * o.baseline) / (rowTotal + 12)).toList();
   }
 
+  // Adaptive ensemble. It combines long-run Bayesian rates, recent-window
+  // rates, first-order transitions and (when enough examples exist) a
+  // second-order context. Every component is shrunk toward the fair baseline.
+  // This adapts estimates; it cannot make independent fair dice predictable.
   Prediction get candidatePrediction {
-    if (total < 30) {
-      return Prediction(Outcome.values.map((o) => o.baseline).toList(), 'Fair-dice baseline (insufficient history)', false);
+    final baseline = Outcome.values.map((o) => o.baseline).toList();
+    if (total < 12) {
+      return Prediction(baseline, 'Fair-dice baseline (collecting history)', false);
     }
-    final bayes = bayesianProbabilities;
-    final markov = total < 2 ? bayes : transitionProbabilities(outcomes.last);
-    // Conservative blend; it is a research candidate, not a validated edge.
-    final mixed = List<double>.generate(3, (i) => 0.75 * bayes[i] + 0.25 * markov[i]);
+    final recent = outcomes.skip(math.max(0, total - 30)).toList();
+    final recentCounts = List<int>.filled(3, 0);
+    for (final o in recent) { recentCounts[o.index]++; }
+    final recentP = Outcome.values.map((o) =>
+      (recentCounts[o.index] + 18 * o.baseline) / (recent.length + 18)).toList();
+    final first = total >= 2 ? transitionProbabilities(outcomes.last) : bayesianProbabilities;
+    var second = bayesianProbabilities;
+    var secondCount = 0;
+    if (total >= 3) {
+      final a = outcomes[total - 2].index;
+      final b = outcomes[total - 1].index;
+      final counts = List<int>.filled(3, 0);
+      for (var i = 2; i < total; i++) {
+        if (outcomes[i - 2].index == a && outcomes[i - 1].index == b) {
+          counts[outcomes[i].index]++;
+        }
+      }
+      secondCount = counts.reduce((x, y) => x + y);
+      second = Outcome.values.map((o) =>
+        (counts[o.index] + 18 * o.baseline) / (secondCount + 18)).toList();
+    }
+    final weights = [0.30, 0.30, 0.25, secondCount >= 8 ? 0.15 : 0.0];
+    final weightTotal = weights.reduce((a, b) => a + b);
+    final raw = List<double>.generate(3, (i) =>
+      (weights[0] * bayesianProbabilities[i] +
+       weights[1] * recentP[i] + weights[2] * first[i] +
+       weights[3] * second[i]) / weightTotal);
+    // Strongly shrink weak evidence toward the known fair-dice baseline.
+    final evidence = total / (total + 120.0);
+    final mixed = List<double>.generate(3, (i) =>
+      (1 - evidence) * baseline[i] + evidence * raw[i]);
     final sum = mixed.reduce((a, b) => a + b);
-    return Prediction(mixed.map((p) => p / sum).toList(), 'Bayesian + smoothed first-order transition', false);
+    return Prediction(mixed.map((p) => p / sum).toList(),
+      'Adaptive ensemble: long-run + recent 30 + transition + sequence context', false);
   }
 
   // Chronological one-step-ahead validation. Each forecast uses only prior data.

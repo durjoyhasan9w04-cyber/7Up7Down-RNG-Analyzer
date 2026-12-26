@@ -36,6 +36,7 @@ class _AnalyzerHomeState extends State<AnalyzerHome> {
   bool _busy = true;
   Prediction? _currentPrediction;
   int _resolvedForecasts = 0;
+  Map<String, double> _forecastPerformance = {'tested': 0, 'accuracy': 0, 'logLoss': 0, 'brier': 0};
 
   OutcomeStats get _stats => OutcomeStats(_outcomes);
 
@@ -65,9 +66,11 @@ class _AnalyzerHomeState extends State<AnalyzerHome> {
       await _store.saveForecast(prediction);
     }
     final resolved = await _store.resolvedForecastCount();
+    final performance = await _store.forecastPerformance();
     if (mounted) setState(() {
       _currentPrediction = prediction;
       _resolvedForecasts = resolved;
+      _forecastPerformance = performance;
     });
   }
 
@@ -109,7 +112,7 @@ class _AnalyzerHomeState extends State<AnalyzerHome> {
     ));
     if (yes != true) return;
     await _store.clear();
-    if (mounted) setState(() { _outcomes = []; _message = 'History cleared.'; });
+    if (mounted) { setState(() { _outcomes = []; _message = 'History cleared.'; }); await _preparePrediction(); }
   }
 
   @override
@@ -131,7 +134,9 @@ class _AnalyzerHomeState extends State<AnalyzerHome> {
               const SizedBox(height: 8),
               for (final o in pred.ranked) _metric(o.label,
                 '${(pred.probabilities[o.index] * 100).toStringAsFixed(2)}%'),
-              Text('Forecasts scored: $_resolvedForecasts',
+              Text('Forecasts scored: $_resolvedForecasts  •  Hit rate: ${(_forecastPerformance['accuracy']! * 100).toStringAsFixed(1)}%',
+                style: const TextStyle(color: Colors.white70)),
+              Text('Mean log loss: ${_forecastPerformance['logLoss']!.toStringAsFixed(3)}  •  Brier: ${_forecastPerformance['brier']!.toStringAsFixed(3)}',
                 style: const TextStyle(color: Colors.white70)),
               const SizedBox(height: 6),
               const Text('This forecast is saved before the next result. Tap the actual outcome below after the round; the app will score this forecast and immediately calculate the next one. Estimates are not guarantees.',

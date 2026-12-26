@@ -1,5 +1,6 @@
 // Keep the stable Flutter Material API available across current SDK channels.
 // ignore_for_file: deprecated_member_use
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'analysis/outcome_analyzer.dart';
 import 'data/outcome_store.dart';
@@ -33,20 +34,48 @@ class _AnalyzerHomeState extends State<AnalyzerHome> {
   List<Outcome> _outcomes = [];
   String _message = 'Loading local history…';
   bool _busy = true;
+  Prediction? _currentPrediction;
+  int _resolvedForecasts = 0;
 
   OutcomeStats get _stats => OutcomeStats(_outcomes);
 
   @override
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {
-    try { final values = await _store.load(); if (!mounted) return; setState(() { _outcomes = values; _busy = false; _message = ''; }); }
-    catch (e) { if (mounted) setState(() { _busy = false; _message = 'Database error: $e'; }); }
+    try {
+      final values = await _store.load();
+      if (!mounted) return;
+      setState(() { _outcomes = values; _busy = false; _message = ''; });
+      await _preparePrediction();
+    } catch (e) {
+      if (mounted) setState(() { _busy = false; _message = 'Database error: $e'; });
+    }
+  }
+
+  Future<void> _preparePrediction() async {
+    final recent = await _store.recentForecasts(limit: 1);
+    Prediction prediction;
+    if (recent.isNotEmpty && recent.first['actual_value'] == null) {
+      final row = recent.first;
+      final probabilities = (jsonDecode(row['probabilities'] as String) as List)
+          .map((v) => (v as num).toDouble()).toList();
+      prediction = Prediction(probabilities, row['method'] as String, false);
+    } else {
+      prediction = _stats.candidatePrediction;
+      await _store.saveForecast(prediction);
+    }
+    final resolved = await _store.resolvedForecastCount();
+    if (mounted) setState(() {
+      _currentPrediction = prediction;
+      _resolvedForecasts = resolved;
+    });
   }
 
   Future<void> _add(Outcome o) async {
     await _store.add(o);
     if (!mounted) return;
-    setState(() { _outcomes = [..._outcomes, o]; _message = 'Saved ${o.label}'; });
+    setState(() { _outcomes = [..._outcomes, o]; _message = 'Saved ${o.label}; previous forecast scored.'; });
+    await _preparePrediction();
   }
 
   Future<void> _import() async {
@@ -59,6 +88,7 @@ class _AnalyzerHomeState extends State<AnalyzerHome> {
     await _store.importOutcomes(parsed.cast<Outcome>());
     if (!mounted) return;
     setState(() { _outcomes = [..._outcomes, ...parsed.cast<Outcome>()]; _input.clear(); _message = 'Imported ${tokens.length} results.'; });
+    await _preparePrediction();
   }
 
   Future<void> _export() async {
@@ -85,7 +115,7 @@ class _AnalyzerHomeState extends State<AnalyzerHome> {
   @override
   Widget build(BuildContext context) {
     final s = _stats;
-    final pred = s.candidatePrediction;
+    final pred = _currentPrediction ?? s.candidatePrediction;
     final validation = s.walkForward();
     return Scaffold(
       appBar: AppBar(title: const Text('7 Up 7 Down Research'), actions: [
@@ -94,7 +124,21 @@ class _AnalyzerHomeState extends State<AnalyzerHome> {
       ]),
       body: _busy ? const Center(child: CircularProgressIndicator()) : ListView(
         padding: const EdgeInsets.all(16), children: [
-          _section('RECORD NEW OUTCOME'),
+          _section('NEXT ROUND — LIVE PREDICTION'),
+          Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(pred.method, style: const TextStyle(color: Color(0xFF3DDC97), fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              for (final o in pred.ranked) _metric(o.label,
+                '${(pred.probabilities[o.index] * 100).toStringAsFixed(2)}%'),
+              Text('Forecasts scored: $_resolvedForecasts',
+                style: const TextStyle(color: Colors.white70)),
+              const SizedBox(height: 6),
+              const Text('This forecast is saved before the next result. Tap the actual outcome below after the round; the app will score this forecast and immediately calculate the next one. Estimates are not guarantees.',
+                style: TextStyle(color: Colors.orangeAccent)),
+            ],
+          ))),
+          _section('RECORD ACTUAL RESULT (SCORES THE FORECAST)'),
           Row(children: [
             for (final o in Outcome.values) Expanded(child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -116,12 +160,12 @@ class _AnalyzerHomeState extends State<AnalyzerHome> {
           _metric('Runs', '${s.runs}'),
           _metric('Chi-square statistic', s.chiSquare.toStringAsFixed(3)),
           _metric('Chi-square p-value (approx.)', s.chiSquarePValue.toStringAsFixed(4)),
-          _section('RESEARCH CANDIDATE'),
+          _section('ADAPTIVE MODEL DETAILS'),
           Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(pred.method, style: const TextStyle(color: Color(0xFF3DDC97), fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             for (final o in pred.ranked) _metric(o.label, '${(pred.probabilities[o.index] * 100).toStringAsFixed(2)}%'),
-            const Text('These are smoothed research estimates, not validated next-round odds. No exact prediction is possible from categorical history alone.', style: TextStyle(color: Colors.orangeAccent)),
+            const Text('The ensemble combines long-run Bayesian rates, the latest 30 outcomes, first-order transitions and repeated two-step contexts. Weak evidence is shrunk toward fair-dice probabilities. Historical category data cannot identify a casino RNG seed or guarantee the next result.', style: TextStyle(color: Colors.orangeAccent)),
           ]))),
           _section('WALK-FORWARD VALIDATION'),
           _metric('Tested forecasts', validation['tested']!.toInt().toString()),

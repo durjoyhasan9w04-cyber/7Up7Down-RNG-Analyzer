@@ -150,7 +150,8 @@ class OutcomeStats {
   // Chronological one-step-ahead validation. Each forecast uses only prior data.
   Map<String, double> walkForward({int minimumTraining = 30}) {
     if (total <= minimumTraining) return {'tested': 0, 'accuracy': 0, 'baselineAccuracy': 0, 'logLoss': 0};
-    var correct = 0, baselineCorrect = 0;
+    var correct = 0;
+    var baselineCorrect = 0.0;
     var loss = 0.0;
     var tested = 0;
     for (var i = minimumTraining; i < total; i++) {
@@ -158,8 +159,9 @@ class OutcomeStats {
       final prediction = history.candidatePrediction.probabilities;
       final actual = outcomes[i];
       if (history.candidatePrediction.ranked.first == actual) correct++;
-      // UP and DOWN tie for the largest fair-dice category probability.
-      if (actual == Outcome.up) baselineCorrect++;
+      // A fair baseline has a tie between UP and DOWN; random tie-breaking
+      // has expected top-pick accuracy of 41.67% on fair outcomes.
+      if (actual != Outcome.lucky7) baselineCorrect += 0.5;
       loss -= math.log(prediction[actual.index].clamp(1e-12, 1.0));
       tested++;
     }

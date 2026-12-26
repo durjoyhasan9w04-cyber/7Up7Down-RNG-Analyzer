@@ -37,6 +37,22 @@ void main() {
     expect(p.every((v) => v > 0 && v < 1), isTrue);
   });
 
+  test('adaptive forecast is finite, normalized and uses only history', () {
+    final history = List<Outcome>.generate(90, (i) =>
+      i % 5 == 0 ? Outcome.lucky7 : (i % 2 == 0 ? Outcome.up : Outcome.down));
+    final prediction = OutcomeStats(history).candidatePrediction;
+    expect(prediction.probabilities.length, 3);
+    expect(prediction.probabilities.reduce((a, b) => a + b), closeTo(1, 1e-12));
+    expect(prediction.probabilities.every((p) => p > 0 && p < 1), isTrue);
+    expect(prediction.method, contains('Adaptive ensemble'));
+  });
+
+  test('short history uses fair baseline without overclaiming', () {
+    final prediction = OutcomeStats([Outcome.up, Outcome.down]).candidatePrediction;
+    expect(prediction.probabilities[Outcome.up.index], closeTo(15 / 36, 1e-12));
+    expect(prediction.probabilities[Outcome.lucky7.index], closeTo(6 / 36, 1e-12));
+  });
+
   test('walk-forward never uses future outcomes', () {
     final s = OutcomeStats(List<Outcome>.filled(50, Outcome.up));
     final result = s.walkForward(minimumTraining: 30);

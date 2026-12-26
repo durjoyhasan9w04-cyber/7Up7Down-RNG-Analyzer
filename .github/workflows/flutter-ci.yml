@@ -24,7 +24,10 @@ jobs:
           cache: true
 
       - name: Generate Android platform files
-        run: flutter create --platforms=android --org com.rngresearch .
+        run: |
+          flutter create --platforms=android --org com.rngresearch .
+          # flutter create adds its template test, which targets the wrong app class.
+          rm -f test/widget_test.dart
 
       - name: Install dependencies
         run: flutter pub get

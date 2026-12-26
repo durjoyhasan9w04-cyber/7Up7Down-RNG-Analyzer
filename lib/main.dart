@@ -67,11 +67,13 @@ class _AnalyzerHomeState extends State<AnalyzerHome> {
     }
     final resolved = await _store.resolvedForecastCount();
     final performance = await _store.forecastPerformance();
-    if (mounted) setState(() {
-      _currentPrediction = prediction;
-      _resolvedForecasts = resolved;
-      _forecastPerformance = performance;
-    });
+    if (mounted) {
+      setState(() {
+        _currentPrediction = prediction;
+        _resolvedForecasts = resolved;
+        _forecastPerformance = performance;
+      });
+    }
   }
 
   Future<void> _add(Outcome o) async {

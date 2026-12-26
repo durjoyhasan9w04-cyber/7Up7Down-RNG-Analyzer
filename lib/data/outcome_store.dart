@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import '../analysis/outcome_analyzer.dart';
@@ -65,6 +66,30 @@ class OutcomeStore {
 
   Future<List<Map<String, Object?>>> recentForecasts({int limit = 10}) async {
     return (await database).query('forecasts', orderBy: 'id DESC', limit: limit);
+  }
+
+  Future<Map<String, double>> forecastPerformance() async {
+    final rows = await (await database).query('forecasts',
+      columns: ['probabilities', 'actual_value'],
+      where: 'actual_value IS NOT NULL');
+    if (rows.isEmpty) return {'tested': 0, 'accuracy': 0, 'logLoss': 0, 'brier': 0};
+    var correct = 0;
+    var loss = 0.0;
+    var brier = 0.0;
+    for (final row in rows) {
+      final p = (jsonDecode(row['probabilities'] as String) as List)
+          .map((v) => (v as num).toDouble()).toList();
+      final actual = row['actual_value'] as int;
+      final top = p.indexOf(p.reduce((a, b) => a > b ? a : b));
+      if (top == actual) correct++;
+      loss -= math.log(p[actual].clamp(1e-12, 1.0));
+      for (var i = 0; i < 3; i++) {
+        final error = p[i] - (i == actual ? 1.0 : 0.0);
+        brier += error * error;
+      }
+    }
+    final n = rows.length.toDouble();
+    return {'tested': n, 'accuracy': correct / n, 'logLoss': loss / n, 'brier': brier / n};
   }
 
   Future<int> resolvedForecastCount() async {

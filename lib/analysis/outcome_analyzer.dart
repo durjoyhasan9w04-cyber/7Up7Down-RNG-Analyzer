@@ -111,7 +111,7 @@ class OutcomeStats {
     if (total < 12) {
       return Prediction(baseline, 'Fair-dice baseline (collecting history)', false);
     }
-    final recent = outcomes.skip(math.max(0, total - 30)).toList();
+    final recent = outcomes.skip(math.max(0, total - 30).toInt()).toList();
     final recentCounts = List<int>.filled(3, 0);
     for (final o in recent) { recentCounts[o.index]++; }
     final recentP = Outcome.values.map((o) =>

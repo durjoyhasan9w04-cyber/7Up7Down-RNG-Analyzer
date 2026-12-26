@@ -153,7 +153,7 @@ class OutcomeStats {
 
     final currentExperts = _expertProbabilities(outcomes);
     final minLoss = calibrationRounds == 0 ? 0.0 :
-      losses.map((v) => v / calibrationRounds).reduce(math.min);
+      losses.map((v) => v / calibrationRounds).reduce((a, b) => a < b ? a : b);
     final weights = List<double>.generate(4, (i) {
       if (calibrationRounds < 10 && i == 3) return 0;
       return math.exp(-1.5 * ((calibrationRounds == 0 ? 0 : losses[i] / calibrationRounds) - minLoss));
